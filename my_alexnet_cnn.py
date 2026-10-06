@@ -2,7 +2,6 @@ import Dataset
 import os
 import sys
 import math
-import timeit
 import argparse
 import tensorflow as tf
 import numpy as np
@@ -16,10 +15,11 @@ from Dataset import IMG_SIZE, LABELS_DICT
 TRAIN_IMAGE_DIR = os.getcwd() + '/dataset'
 TEST_IMAGE_DIR = os.getcwd() + '/test_dataset'
 CKPT_DIR = 'ckpt_dir'
-MODEL_CKPT = 'ckpt_dir/model.ckpt'
+MODEL_CKPT = 'ckpt_dir/model.weights.h5'  # Keras 3 requires the .weights.h5 suffix
 
 ### Parameters for Logistic Regression ###
 BATCH_SIZE = 64
+VALIDATION_BATCHES = 6  # batches held out from training for validation
 
 ### Network Parameters ###
 n_input = IMG_SIZE**2
@@ -198,17 +198,9 @@ class ConvNet(object):
 
         # Setup callbacks
         tensorboard_callback = tf.keras.callbacks.TensorBoard(log_dir=CKPT_DIR, histogram_freq=1)
-        checkpoint_callback = tf.keras.callbacks.ModelCheckpoint(
-            filepath=MODEL_CKPT,
-            save_weights_only=True,
-            save_best_only=False,
-            verbose=1
-        )
 
-        # Collect validation data (first 6 batches)
-        validation_imgs_batch = [b for i, b in enumerate(self.BatchIteratorTraining(BATCH_SIZE)) if i < 6]
-        val_imgs = np.concatenate([batch[0] for batch in validation_imgs_batch], axis=0)
-        val_labels = np.concatenate([batch[1] for batch in validation_imgs_batch], axis=0)
+        # Hold out the first batches for validation; they are skipped during training
+        validation_imgs_batch = [b for i, b in enumerate(self.BatchIteratorTraining(BATCH_SIZE)) if i < VALIDATION_BATCHES]
 
         # Training loop
         for epoch in range(self.max_epochs):
@@ -218,6 +210,8 @@ class ConvNet(object):
 
             # Loop over all batches
             for step, (batch_imgs_train, batch_labels_train) in enumerate(self.BatchIteratorTraining(BATCH_SIZE)):
+                if step < VALIDATION_BATCHES:
+                    continue
                 print("step = %d" % step)
 
                 # Train on batch
@@ -227,7 +221,7 @@ class ConvNet(object):
                     batch_size=len(batch_imgs_train),
                     epochs=1,
                     verbose=0,
-                    callbacks=[tensorboard_callback] if step == 0 else []
+                    callbacks=[tensorboard_callback] if step == VALIDATION_BATCHES else []
                 )
 
                 train_acc = history.history['accuracy'][0]
@@ -247,6 +241,7 @@ class ConvNet(object):
         target_names = ['class 0', 'class 1', 'class 2', 'class 3']
         list_pred_total = []
         list_true_total = []
+        list_prob_total = []
 
         # Accuracy Precision Recall F1-score by VALIDATION IMAGES
         for step, (batch_imgs_valid, batch_labels_valid) in enumerate(validation_imgs_batch):
@@ -262,23 +257,33 @@ class ConvNet(object):
             log.info("Validation accuracy = " + "{:.5f}".format(valid_acc))
             list_pred_total.extend(y_pred)
             list_true_total.extend(y_true)
+            list_prob_total.extend(tf.nn.softmax(predictions).numpy())
 
         # Classification Report (PRECISION - RECALL - F1 SCORE)
+        report = metrics.classification_report(list_true_total, list_pred_total,
+                                               labels=range(n_classes), target_names=target_names,
+                                               zero_division=0)
         log.info("\n")
-        log.info(metrics.classification_report(list_true_total, list_pred_total, target_names=target_names))
+        log.info(report)
 
         # Network Input Values
         log.info("Learning Rate " + "{:.4f}".format(self.learning_rate))
         log.info("Number of epochs " + "{:d}".format(self.max_epochs))
 
-        print(metrics.classification_report(list_true_total, list_pred_total, target_names=target_names))
+        print(report)
 
-        # ROC curve
-        if len(list_true_total) > 0 and len(list_pred_total) > 0:
-            fpr, tpr, _ = metrics.roc_curve(list_true_total, list_pred_total)
+        # ROC curve (one-vs-rest per class, from softmax probabilities)
+        if len(list_true_total) > 0:
+            y_true = np.array(list_true_total)
+            y_prob = np.array(list_prob_total)
 
             plt.figure()
-            plt.plot(fpr, tpr, label='ROC curve')
+            for c in range(n_classes):
+                if not np.any(y_true == c) or np.all(y_true == c):
+                    continue  # ROC undefined without both positives and negatives
+                fpr, tpr, _ = metrics.roc_curve(y_true == c, y_prob[:, c])
+                plt.plot(fpr, tpr, label='%s (AUC = %.2f)' % (target_names[c], metrics.auc(fpr, tpr)))
+            plt.plot([0, 1], [0, 1], 'k--')
             plt.xlim([0.0, 1.0])
             plt.ylim([0.0, 1.0])
             plt.xlabel('False Positive Rate')
@@ -291,7 +296,9 @@ class ConvNet(object):
     def prediction(self):
 
         # Load model weights
-        if os.path.exists(MODEL_CKPT + '.index'):
+        if os.path.exists(MODEL_CKPT):
+            # Subclassed models must be built before weights can be loaded
+            self.model(np.zeros((1, IMG_SIZE**2, n_channels), dtype=np.float32))
             self.model.load_weights(MODEL_CKPT)
             print("Model restored")
         else:
@@ -318,14 +325,17 @@ class ConvNet(object):
             list_true_total.extend(y_true)
 
         # Classification Report (PRECISION - RECALL - F1 SCORE)
+        report = metrics.classification_report(list_true_total, list_pred_total,
+                                               labels=range(n_classes), target_names=target_names,
+                                               zero_division=0)
         log.info('\n')
-        log.info(metrics.classification_report(list_true_total, list_pred_total, target_names=target_names))
+        log.info(report)
 
         # Network Input Values
         log.info("Learning Rate " + "{:.4f}".format(self.learning_rate if self.learning_rate else 0.0))
         log.info("Number of epochs " + "{:d}".format(self.max_epochs if self.max_epochs else 0))
 
-        print(metrics.classification_report(list_true_total, list_pred_total, target_names=target_names))
+        print(report)
 
 
 
@@ -380,8 +390,6 @@ def main():
 
     # TRAINING & PREDICTION
     if args.which in ('train', 'predict'):
-        t = timeit.timeit("Dataset.loadDataset(TRAIN_IMAGE_DIR)", setup="from __main__ import *")
-
         # create the object ConvNet
 
         if args.which == 'train':
@@ -402,12 +410,12 @@ def main():
 
     # PREPROCESSING TRAINING
     elif args.which == 'preprocessing_training':
+            if not args.shuffle or not os.path.exists(args.file):
+                Dataset.saveDataset(TRAIN_IMAGE_DIR, args.file)
             if args.shuffle:
-                l = [i for i in Dataset.loadDataset('images_dataset.pkl')]
+                l = [i for i in Dataset.loadDataset(args.file)]
                 np.random.shuffle(l)
                 Dataset.saveShuffle(l)
-            else:
-                Dataset.saveDataset(TRAIN_IMAGE_DIR, args.file)
 
     # PREPROCESSING TEST
     elif args.which == 'preprocessing_test':

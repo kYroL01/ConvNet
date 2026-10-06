@@ -47,16 +47,19 @@ def convertDataset(image_dir):
 
     num_labels = len(LABELS_DICT)
     label = np.eye(num_labels)  # Convert labels to one-hot-vector
-    i = 0
 
     log.info("Start processing images (Dataset.py) ")
     start = timer()
-    for dirName in os.listdir(image_dir): #TODO sort
-        label_i = label[i]
-        print("ONE_HOT_ROW = ", label_i)
-        i += 1
-        # log.info("Execution time of convLabels function = %.4f sec" % (end1-start1))
+    for dirName in sorted(os.listdir(image_dir)):
         path = os.path.join(image_dir, dirName)
+        if not os.path.isdir(path):
+            continue
+        # Label by class name, not directory order, so train and test sets agree
+        if dirName not in LABELS_DICT:
+            log.warning("Skipping unknown class directory '%s'" % dirName)
+            continue
+        label_i = label[LABELS_DICT[dirName]]
+        print("ONE_HOT_ROW = ", label_i)
         for img in os.listdir(path):
             img_path = os.path.join(path, img)
             if os.path.isfile(img_path) and (img.endswith('jpeg') or

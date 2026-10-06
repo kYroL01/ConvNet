@@ -46,7 +46,7 @@ The AlexNet model consists of:
 ### Installation
 
 ```bash
-pip install tensorflow numpy matplotlib scikit-learn
+pip install tensorflow tensorboard numpy matplotlib scikit-learn
 ```
 
 ## Dataset Structure
@@ -91,7 +91,7 @@ python my_alexnet_cnn.py preprocessing_training -f images_dataset.pkl
 python my_alexnet_cnn.py preprocessing_training -f images_dataset.pkl --shuffle
 ```
 
-This creates an `images_shuffled.pkl` file with randomly shuffled training data.
+This creates an `images_shuffled.pkl` file with randomly shuffled training data. If the file given with `-f` doesn't exist yet, the images are preprocessed into it first.
 
 ### 2. Preprocessing Test Data
 
@@ -126,10 +126,10 @@ python my_alexnet_cnn.py train \
 - `-dtr, --dataset_training`: Training dataset file (default: 'images_shuffled.pkl')
 
 **Training outputs**:
-- Model checkpoint: `ckpt_dir/model.ckpt`
+- Model weights: `ckpt_dir/model.weights.h5`
 - TensorBoard logs: `ckpt_dir/`
 - Training log: `FileLog.log`
-- ROC curve visualization (displayed after training)
+- One-vs-rest ROC curve per class, computed on the validation set (displayed after training)
 
 ### 4. Making Predictions
 
@@ -140,7 +140,7 @@ python my_alexnet_cnn.py predict --dataset_test images_test_dataset.pkl
 ```
 
 The prediction will:
-- Load the trained model from `ckpt_dir/model.ckpt`
+- Load the trained model from `ckpt_dir/model.weights.h5`
 - Process all test images
 - Output classification report with precision, recall, and F1-score
 
@@ -180,14 +180,14 @@ After training, the model provides:
 
 1. **Training Metrics**:
    - Training accuracy and loss per batch
-   - Validation accuracy
+   - Validation accuracy (on the first 6 batches of the training file, which are held out from training)
 
 2. **Classification Report**:
    - Precision, Recall, and F1-score for each class
    - Overall accuracy
 
 3. **Visualizations**:
-   - ROC curve for model performance
+   - One-vs-rest ROC curve and AUC per class
 
 4. **TensorBoard Support**:
    ```bash
@@ -227,7 +227,7 @@ The model classifies images into 4 categories:
 - **Batch Size**: 64
 - **Image Processing**: Images are resized to 224x224 using crop/pad operations
 - **Data Format**: Compressed pickle files (.pkl) with gzip compression
-- **Checkpointing**: Model weights saved in TensorFlow checkpoint format (.ckpt)
+- **Checkpointing**: Model weights saved in Keras format (`.weights.h5`)
 
 ## Troubleshooting
 
